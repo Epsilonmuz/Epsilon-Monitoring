@@ -1,0 +1,29 @@
+name: Mac VST3 build and validation
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 -DMASTERSCOPE_TESTS=ON
+      - name: Build plugin and tests
+        run: cmake --build build --parallel 3 --target MasterScope_VST3 analysis_test processor_test
+      - name: Test meters, editor and bit-identical passthrough
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Validate packaged VST3 in pluginval
+        run: |
+          curl --fail --location --retry 3 https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip -o /tmp/pluginval.zip
+          ditto -x -k /tmp/pluginval.zip /tmp/ms-validator
+          app=$(find /tmp/ms-validator -name pluginval.app -type d | head -1)
+          xattr -dr com.apple.quarantine "$app" || true
+          "$app/Contents/MacOS/pluginval" --strictness-level 5 --validate "$PWD/build/MasterScope_artefacts/Release/VST3/Epsilon MasterScope.vst3"
+      - name: Package
+        run: ditto -c -k --sequesterRsrc --keepParent "build/MasterScope_artefacts/Release/VST3/Epsilon MasterScope.vst3" Epsilon-MasterScope-Intel-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Epsilon-MasterScope-Intel-Mac
+          path: Epsilon-MasterScope-Intel-Mac.zip
